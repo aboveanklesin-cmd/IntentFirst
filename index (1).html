@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IntentFirst — Own Every Tab You Open</title>
+  <meta name="description" content="The Chrome extension that asks why before you scroll. $9/year. Track your focus, cut distractions, reclaim your time." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Epilogue:wght@300;400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ink: #0a0a0f;
+      --ink2: #12121a;
+      --ink3: #1c1c28;
+      --rule: rgba(255,255,255,0.07);
+      --text: #e8e8f0;
+      --muted: rgba(232,232,240,0.45);
+      --faint: rgba(232,232,240,0.18);
+      --green: #63dcb4;
+      --green-glow: rgba(99,220,180,0.15);
+      --amber: #ffbc5e;
+      --red: #ff6b76;
+      --serif: 'Instrument Serif', Georgia, serif;
+      --sans: 'Epilogue', sans-serif;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--ink);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    /* ── Noise texture overlay ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 0; opacity: 0.4;
+    }
+
+    /* ── NAV ── */
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 40px;
+      border-bottom: 1px solid transparent;
+      transition: all 0.3s;
+      background: transparent;
+    }
+    nav.scrolled {
+      background: rgba(10,10,15,0.92);
+      backdrop-filter: blur(16px);
+      border-bottom-color: var(--rule);
+    }
+    .nav-logo {
+      display: flex; align-items: center; gap: 9px;
+      text-decoration: none;
+    }
+    .nav-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px rgba(99,220,180,0.7);
+      animation: pulse 2.5s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity:1; transform:scale(1); }
+      50% { opacity:0.5; transform:scale(0.8); }
+    }
+    .nav-name {
+      font-family: var(--sans); font-weight: 900;
+      font-size: 15px; letter-spacing: -0.01em;
+      color: var(--text);
+    }
+    .nav-cta {
+      background: var(--green); color: #040f0a;
+      border: none; border-radius: 8px;
+      padding: 9px 20px; font-family: var(--sans);
+      font-size: 13px; font-weight: 700;
+      cursor: pointer; text-decoration: none;
+      transition: all 0.2s;
+      letter-spacing: 0.01em;
+    }
+    .nav-cta:hover { background: #7ae8c5; transform: translateY(-1px); }
+
+    /* ── HERO ── */
+    .hero {
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center;
+      padding: 120px 24px 80px;
+      position: relative;
+    }
+
+    /* Radial glow behind hero */
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: 20%; left: 50%;
+      transform: translateX(-50%);
+      width: 700px; height: 500px;
+      background: radial-gradient(ellipse, rgba(99,220,180,0.07) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(99,220,180,0.08);
+      border: 1px solid rgba(99,220,180,0.2);
+      border-radius: 100px; padding: 6px 16px;
+      font-size: 12px; font-weight: 500;
+      color: var(--green); letter-spacing: 0.06em;
+      text-transform: uppercase; margin-bottom: 36px;
+      opacity: 0; animation: fadeUp 0.6s 0.1s ease forwards;
+    }
+
+    .hero-title {
+      font-family: var(--serif);
+      font-size: clamp(52px, 8vw, 96px);
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      max-width: 900px;
+      opacity: 0; animation: fadeUp 0.7s 0.2s ease forwards;
+    }
+
+    .hero-title em {
+      font-style: italic;
+      color: var(--green);
+    }
+
+    .hero-sub {
+      font-size: clamp(16px, 2vw, 20px);
+      color: var(--muted);
+      max-width: 520px;
+      margin: 24px auto 0;
+      line-height: 1.7;
+      font-weight: 300;
+      opacity: 0; animation: fadeUp 0.7s 0.35s ease forwards;
+    }
+
+    .hero-actions {
+      display: flex; align-items: center; gap: 16px;
+      margin-top: 48px; flex-wrap: wrap; justify-content: center;
+      opacity: 0; animation: fadeUp 0.7s 0.5s ease forwards;
+    }
+
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--green); color: #040f0a;
+      border: none; border-radius: 10px;
+      padding: 16px 32px; font-family: var(--sans);
+      font-size: 15px; font-weight: 700;
+      cursor: pointer; text-decoration: none;
+      transition: all 0.25s; letter-spacing: 0.01em;
+      box-shadow: 0 0 40px rgba(99,220,180,0.2);
+    }
+    .btn-primary:hover {
+      background: #7ae8c5;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 40px rgba(99,220,180,0.35);
+    }
+    .btn-primary .price-tag {
+      background: rgba(4,15,10,0.25);
+      border-radius: 6px; padding: 3px 8px;
+      font-size: 12px; font-weight: 700;
+    }
+
+    .btn-ghost {
+      display: inline-flex; align-items: center; gap: 8px;
+      color: var(--muted); text-decoration: none;
+      font-size: 14px; font-weight: 500;
+      transition: color 0.2s;
+      border: none; background: none; cursor: pointer;
+    }
+    .btn-ghost:hover { color: var(--text); }
+
+    .hero-proof {
+      margin-top: 60px;
+      display: flex; align-items: center; gap: 10px;
+      color: var(--faint); font-size: 13px;
+      opacity: 0; animation: fadeUp 0.7s 0.65s ease forwards;
+    }
+    .proof-dots { display: flex; gap: 4px; }
+    .proof-dot {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: var(--ink3); border: 2px solid var(--ink2);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px;
+    }
+
+    @keyframes fadeUp {
+      from { opacity:0; transform: translateY(16px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+
+    /* ── DIVIDER ── */
+    .divider {
+      width: 100%; border: none;
+      border-top: 1px solid var(--rule);
+    }
+
+    /* ── SECTIONS ── */
+    section { position: relative; z-index: 1; }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 32px;
+    }
+
+    /* ── HOW IT WORKS ── */
+    .how { padding: 120px 0; }
+
+    .section-label {
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--green); margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-family: var(--serif);
+      font-size: clamp(36px, 5vw, 56px);
+      line-height: 1.1; letter-spacing: -0.02em;
+      color: var(--text); max-width: 600px;
+    }
+
+    .section-title em { font-style: italic; color: var(--muted); }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 2px;
+      margin-top: 64px;
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .step {
+      background: var(--ink2);
+      padding: 36px 32px;
+      border-right: 1px solid var(--rule);
+      transition: background 0.2s;
+    }
+    .step:last-child { border-right: none; }
+    .step:hover { background: var(--ink3); }
+
+    .step-num {
+      font-family: var(--serif);
+      font-size: 48px; font-style: italic;
+      color: var(--faint); line-height: 1;
+      margin-bottom: 20px;
+    }
+
+    .step-title {
+      font-size: 17px; font-weight: 700;
+      color: var(--text); margin-bottom: 10px;
+    }
+
+    .step-body {
+      font-size: 14px; color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .step-tag {
+      display: inline-block;
+      margin-top: 16px;
+      background: rgba(99,220,180,0.08);
+      border: 1px solid rgba(99,220,180,0.15);
+      border-radius: 6px; padding: 4px 10px;
+      font-size: 11px; color: var(--green);
+      font-weight: 600; letter-spacing: 0.05em;
+    }
+
+    /* ── FEATURE BENTO ── */
+    .features { padding: 0 0 120px; }
+
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: auto auto;
+      gap: 12px;
+      margin-top: 64px;
+    }
+
+    .bento-card {
+      background: var(--ink2);
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      padding: 32px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .bento-card:hover {
+      border-color: rgba(255,255,255,0.12);
+      transform: translateY(-2px);
+    }
+    .bento-card.wide { grid-column: span 2; }
+    .bento-card.tall { grid-row: span 2; }
+
+    .card-icon {
+      font-size: 28px; margin-bottom: 20px;
+      display: block;
+    }
+    .card-title {
+      font-size: 18px; font-weight: 700;
+      color: var(--text); margin-bottom: 10px;
+    }
+    .card-body {
+      font-size: 14px; color: var(--muted); line-height: 1.7;
+    }
+
+    /* Mini analytics preview inside card */
+    .mini-chart {
+      margin-top: 24px;
+      display: flex; align-items: flex-end; gap: 6px;
+      height: 60px;
+    }
+    .mini-bar {
+      flex: 1; border-radius: 4px 4px 0 0;
+      transition: height 0.3s;
+    }
+    .mini-bar.f { background: var(--green); opacity: 0.7; }
+    .mini-bar.d { background: var(--red); opacity: 0.6; }
+
+    .stat-row {
+      display: flex; gap: 24px; margin-top: 24px;
+    }
+    .stat-item {}
+    .stat-val {
+      font-family: var(--serif); font-size: 36px;
+      font-style: italic; color: var(--green);
+      line-height: 1;
+    }
+    .stat-lbl {
+      font-size: 12px; color: var(--muted);
+      margin-top: 4px; font-weight: 500;
+    }
+
+    /* Toast preview */
+    .toast-preview {
+      margin-top: 24px;
+      background: #0d0d16;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; overflow: hidden;
+      font-size: 12px;
+    }
+    .toast-preview-bar {
+      height: 3px;
+      background: linear-gradient(90deg, #ffbc5e, #ff8c5e);
+    }
+    .toast-preview-body { padding: 12px 14px; }
+    .toast-preview-title {
+      font-weight: 700; color: var(--text);
+      margin-bottom: 4px; font-size: 12px;
+    }
+    .toast-preview-sub { color: var(--muted); font-size: 11px; }
+    .toast-preview-btns {
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 0 14px 12px;
+    }
+    .toast-preview-btn {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 7px; padding: 7px 10px;
+      font-size: 11px; color: var(--muted);
+      display: flex; align-items: center; gap: 6px;
+    }
+
+    /* ── PRICING ── */
+    .pricing { padding: 0 0 140px; }
+
+    .pricing-card {
+      max-width: 480px;
+      margin: 64px auto 0;
+      background: var(--ink2);
+      border: 1px solid rgba(99,220,180,0.25);
+      border-radius: 24px;
+      padding: 48px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .pricing-card::before {
+      content: '';
+      position: absolute; top: -60px; left: 50%; transform: translateX(-50%);
+      width: 300px; height: 200px;
+      background: radial-gradient(circle, rgba(99,220,180,0.1) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .pricing-badge {
+      display: inline-block;
+      background: rgba(99,220,180,0.1);
+      border: 1px solid rgba(99,220,180,0.25);
+      border-radius: 100px; padding: 5px 16px;
+      font-size: 11px; font-weight: 700;
+      color: var(--green); letter-spacing: 0.08em;
+      text-transform: uppercase; margin-bottom: 28px;
+    }
+
+    .price-display {
+      display: flex; align-items: flex-start;
+      justify-content: center; gap: 4px;
+      margin-bottom: 8px;
+    }
+    .price-dollar {
+      font-family: var(--sans); font-size: 28px; font-weight: 700;
+      color: var(--muted); padding-top: 12px;
+    }
+    .price-amount {
+      font-family: var(--serif); font-style: italic;
+      font-size: 88px; color: var(--text); line-height: 1;
+      letter-spacing: -0.04em;
+    }
+    .price-period {
+      font-size: 16px; color: var(--muted);
+      padding-top: 52px; font-weight: 300;
+    }
+
+    .price-equiv {
+      font-size: 14px; color: var(--muted);
+      margin-bottom: 36px;
+    }
+    .price-equiv strong { color: var(--green); }
+
+    .price-features {
+      list-style: none;
+      text-align: left; margin-bottom: 40px;
+    }
+    .price-features li {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--rule);
+      font-size: 14px; color: var(--muted);
+    }
+    .price-features li:last-child { border-bottom: none; }
+    .price-features li::before {
+      content: '✓';
+      color: var(--green); font-weight: 700;
+      flex-shrink: 0; margin-top: 1px;
+    }
+
+    .btn-buy {
+      display: block; width: 100%;
+      background: var(--green); color: #040f0a;
+      border: none; border-radius: 12px;
+      padding: 18px; font-family: var(--sans);
+      font-size: 16px; font-weight: 900;
+      cursor: pointer; text-decoration: none;
+      transition: all 0.25s;
+      letter-spacing: 0.01em;
+      box-shadow: 0 0 50px rgba(99,220,180,0.2);
+    }
+    .btn-buy:hover {
+      background: #7ae8c5; transform: translateY(-2px);
+      box-shadow: 0 12px 50px rgba(99,220,180,0.35);
+    }
+
+    .price-note {
+      margin-top: 20px; font-size: 12px;
+      color: var(--faint);
+    }
+
+    /* ── FAQ ── */
+    .faq { padding: 0 0 140px; }
+    .faq-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+      gap: 0;
+      margin-top: 60px;
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .faq-item {
+      padding: 32px 36px;
+      border-bottom: 1px solid var(--rule);
+      border-right: 1px solid var(--rule);
+    }
+    .faq-item:nth-child(2n) { border-right: none; }
+    .faq-item:nth-last-child(-n+2) { border-bottom: none; }
+    .faq-q {
+      font-size: 15px; font-weight: 700;
+      color: var(--text); margin-bottom: 10px;
+    }
+    .faq-a {
+      font-size: 14px; color: var(--muted); line-height: 1.7;
+    }
+    .faq-a a { color: var(--green); text-decoration: none; }
+
+    /* ── FOOTER ── */
+    footer {
+      border-top: 1px solid var(--rule);
+      padding: 40px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 16px;
+    }
+    .footer-left {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: var(--faint);
+    }
+    .footer-right {
+      font-size: 12px; color: var(--faint);
+    }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 768px) {
+      nav { padding: 16px 20px; }
+      .bento { grid-template-columns: 1fr; }
+      .bento-card.wide { grid-column: span 1; }
+      .steps { grid-template-columns: 1fr; }
+      .faq-grid { grid-template-columns: 1fr; }
+      .faq-item { border-right: none; }
+      .faq-item:nth-last-child(-n+2) { border-bottom: 1px solid var(--rule); }
+      .faq-item:last-child { border-bottom: none; }
+      .pricing-card { padding: 36px 28px; }
+      footer { justify-content: center; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav id="nav">
+  <a class="nav-logo" href="#">
+    <div class="nav-dot"></div>
+    <div class="nav-name">IntentFirst</div>
+  </a>
+  <a class="nav-cta" href="#pricing">Get it — $9/yr</a>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-eyebrow">
+    <span>Chrome Extension</span>
+    <span style="color:rgba(255,255,255,0.2)">·</span>
+    <span>$9 / year</span>
+  </div>
+
+  <h1 class="hero-title">
+    Stop opening tabs.<br>Start <em>owning</em> them.
+  </h1>
+
+  <p class="hero-sub">
+    IntentFirst asks <em>why</em> before you browse. Set your plan, track your time, and see exactly how focused you really are — one tab at a time.
+  </p>
+
+  <div class="hero-actions">
+    <a href="#pricing" class="btn-primary">
+      Get IntentFirst
+      <span class="price-tag">$9 / year</span>
+    </a>
+    <a href="#how" class="btn-ghost">
+      See how it works ↓
+    </a>
+  </div>
+
+  <div class="hero-proof">
+    <div class="proof-dots">
+      <div class="proof-dot">🎯</div>
+      <div class="proof-dot">⚡</div>
+      <div class="proof-dot">📊</div>
+    </div>
+    <span>Tracks intent · Catches distractions · Shows your data</span>
+  </div>
+</section>
+
+<hr class="divider" />
+
+<!-- HOW IT WORKS -->
+<section class="how" id="how">
+  <div class="container">
+    <div class="section-label">How it works</div>
+    <h2 class="section-title">Four moments.<br><em>Total clarity.</em></h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">01</div>
+        <div class="step-title">Set your intent</div>
+        <div class="step-body">Open any tab and IntentFirst asks: what's your plan here, and how long do you need? Takes 5 seconds.</div>
+        <span class="step-tag">On every new tab</span>
+      </div>
+      <div class="step">
+        <div class="step-num">02</div>
+        <div class="step-title">Tab switch nudge</div>
+        <div class="step-body">Drift to another tab mid-session? A quiet corner toast appears — "still on plan, or got distracted?" No blocking. Just a nudge.</div>
+        <span class="step-tag">Non-intrusive</span>
+      </div>
+      <div class="step">
+        <div class="step-num">03</div>
+        <div class="step-title">Halfway check-in</div>
+        <div class="step-body">At the midpoint of your session a check-in appears. Honest answer = better self-awareness. Takes one click.</div>
+        <span class="step-tag">At 50% time</span>
+      </div>
+      <div class="step">
+        <div class="step-num">04</div>
+        <div class="step-title">Time's up summary</div>
+        <div class="step-body">When your time runs out: done, distracted, or need more? Extend in one click. Every answer feeds your focus score.</div>
+        <span class="step-tag">End of session</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="divider" />
+
+<!-- FEATURES -->
+<section class="features" id="features">
+  <div class="container">
+    <div style="padding-top:120px">
+      <div class="section-label">What you get</div>
+      <h2 class="section-title">Built for people who<br><em>actually want to focus.</em></h2>
+    </div>
+    <div class="bento">
+
+      <div class="bento-card wide">
+        <span class="card-icon">📊</span>
+        <div class="card-title">Focus Score & Analytics</div>
+        <div class="card-body">See your real focus rate, distraction frequency, average overtime, tab switches per session, and per-site breakdown — all in the extension popup.</div>
+        <div class="stat-row">
+          <div class="stat-item">
+            <div class="stat-val">73%</div>
+            <div class="stat-lbl">Avg focus score</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-val">1.4×</div>
+            <div class="stat-lbl">Tab switches / session</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-val">+8m</div>
+            <div class="stat-lbl">Avg overtime</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <span class="card-icon">🔔</span>
+        <div class="card-title">Non-blocking Toasts</div>
+        <div class="card-body">Tab-switch nudges appear as a small corner notification — never a full-page takeover. You stay in control.</div>
+        <div class="toast-preview">
+          <div class="toast-preview-bar"></div>
+          <div class="toast-preview-body">
+            <div class="toast-preview-title">You left youtube.com 👀</div>
+            <div class="toast-preview-sub">Your plan: "Watch React tutorial" — still on track?</div>
+          </div>
+          <div class="toast-preview-btns">
+            <div class="toast-preview-btn">✅ Yes, part of my plan</div>
+            <div class="toast-preview-btn">😬 I got distracted</div>
+            <div class="toast-preview-btn">🔄 Change of plans</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <span class="card-icon">📈</span>
+        <div class="card-title">7-Day Focus Chart</div>
+        <div class="card-body">See your focused vs distracted sessions over the past week. Patterns become obvious fast.</div>
+        <div class="mini-chart">
+          <div class="mini-bar f" style="height:70%"></div>
+          <div class="mini-bar f" style="height:45%"></div>
+          <div class="mini-bar d" style="height:30%"></div>
+          <div class="mini-bar f" style="height:85%"></div>
+          <div class="mini-bar f" style="height:60%"></div>
+          <div class="mini-bar d" style="height:20%"></div>
+          <div class="mini-bar f" style="height:90%"></div>
+        </div>
+      </div>
+
+      <div class="bento-card">
+        <span class="card-icon">🔒</span>
+        <div class="card-title">100% Local Data</div>
+        <div class="card-body">Everything stays in your browser. No accounts, no servers, no cloud sync. Your focus data is yours alone.</div>
+      </div>
+
+      <div class="bento-card">
+        <span class="card-icon">⚡</span>
+        <div class="card-title">Zero Friction</div>
+        <div class="card-body">Install in 60 seconds. Works on every tab. No setup, no config, no accounts to create.</div>
+      </div>
+
+      <div class="bento-card">
+        <span class="card-icon">🗂️</span>
+        <div class="card-title">Full Session History</div>
+        <div class="card-body">Every session logged — domain, intent, planned vs actual time, outcome. Scroll back through your last 30 sessions anytime.</div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- PRICING -->
+<section class="pricing" id="pricing">
+  <div class="container">
+    <div class="section-label" style="text-align:center">Pricing</div>
+    <h2 class="section-title" style="text-align:center; margin: 0 auto; max-width:500px">
+      Less than a coffee.<br><em>For the whole year.</em>
+    </h2>
+
+    <div class="pricing-card">
+      <div class="pricing-badge">Full Access · Yearly</div>
+
+      <div class="price-display">
+        <span class="price-dollar">$</span>
+        <span class="price-amount">9</span>
+        <span class="price-period">/ year</span>
+      </div>
+
+      <p class="price-equiv">
+        That's <strong>less than 3¢ a day</strong>. Less than a single coffee per year.
+      </p>
+
+      <ul class="price-features">
+        <li>Intent tracking on every tab</li>
+        <li>Tab-switch corner toasts</li>
+        <li>Halfway + time-up check-ins</li>
+        <li>Focus score & analytics dashboard</li>
+        <li>7-day focus chart</li>
+        <li>Full session history (30 sessions)</li>
+        <li>100% local — no account needed</li>
+        <li>All future updates included</li>
+      </ul>
+
+      <!-- Replace href with your Gumroad link -->
+      <a href="https://selfmadestack.gumroad.com/l/xjkcz?_gl=1*1x09sts*_ga*NDY0NzMxNzY5LjE3NzM2NTM3Njk.*_ga_6LJN6D94N6*czE3NzQ0NzI1NTckbzE0JGcxJHQxNzc0NDcyODY3JGo1MCRsMCRoMA.." class="btn-buy" target="_blank" rel="noopener">
+        Get IntentFirst — $9/year →
+      </a>
+
+      <p class="price-note">
+        Secure payment via Gumroad · Instant download · Works on Chrome & Brave
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="faq" id="faq">
+  <div class="container">
+    <div class="section-label">Questions</div>
+    <h2 class="section-title">The obvious<br><em>stuff, answered.</em></h2>
+    <div class="faq-grid">
+      <div class="faq-item">
+        <div class="faq-q">How do I install it after buying?</div>
+        <div class="faq-a">Download the ZIP from Gumroad, unzip it, open <code>chrome://extensions</code>, enable Developer Mode, click "Load unpacked" and select the folder. Done in under 60 seconds.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Does it work on Brave or Edge?</div>
+        <div class="faq-a">Yes — any Chromium-based browser supports it. Chrome, Brave, Edge, Arc all work perfectly.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Where is my data stored?</div>
+        <div class="faq-a">Entirely in your browser's local storage. Nothing is sent anywhere. No servers, no accounts, no telemetry. It's all yours.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Can I turn it off for certain sites?</div>
+        <div class="faq-a">You can always hit "Skip" on the intent modal to browse a tab without tracking. No site is force-tracked.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">What happens after a year?</div>
+        <div class="faq-a">You'll get an email from Gumroad when renewal is due. The extension keeps working — we won't disable it if you forget to renew.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">I want a refund.</div>
+        <div class="faq-a">Email us within 30 days and we'll refund you instantly, no questions asked. $9 isn't worth a bad experience.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-left">
+    <div class="nav-dot" style="width:6px;height:6px"></div>
+    <span>IntentFirst © 2025</span>
+  </div>
+  <div class="footer-right">
+    Made for people who take their time seriously.
+  </div>
+</footer>
+
+<script>
+  // Sticky nav on scroll
+  const nav = document.getElementById('nav');
+  window.addEventListener('scroll', () => {
+    nav.classList.toggle('scrolled', window.scrollY > 40);
+  });
+
+  // Animate elements on scroll
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.style.opacity = '1';
+        e.target.style.transform = 'translateY(0)';
+      }
+    });
+  }, { threshold: 0.1 });
+
+  document.querySelectorAll('.step, .bento-card, .faq-item').forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(20px)';
+    el.style.transition = 'opacity 0.5s ease, transform 0.5s ease';
+    observer.observe(el);
+  });
+</script>
+</body>
+</html>
